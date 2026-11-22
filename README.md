@@ -96,6 +96,21 @@ createApiRoutes(config, { getUser: accessUser }).mount(app);
 `ACCESS_TEAM_DOMAIN` is the team's `<name>.cloudflareaccess.com`; `ACCESS_AUD` is the Application Audience tag on the Access application. An app should
 refuse to start without both unless a deliberate development flag is set (see consulting-app). Tests: `node test/accessGuard.test.mjs`.
 
+## App users check (task 909)
+
+Access says who the person is; `createUserGuard` decides whether they may use this app, from the app's own `<schema>.users` table (an
+app-contract table: `id`, `email` (unique, lower-case), `first_name`, `last_name`, `role`, `last_seen_at`, audit columns, `deleted_at`). No
+passwords. Mount it right after the Access guard:
+
+```js
+app.use(createAccessGuard({ teamDomain: process.env.ACCESS_TEAM_DOMAIN, audience: process.env.ACCESS_AUD }));
+app.use(createUserGuard(config));                   // config from loadAppConfig; config.schema names the users table
+```
+
+No live row: 403. Lookup failure: 503, not cached. Results are cached per email for a minute, so adding or removing a user takes effect
+within a minute. On success `req.appUser` is `{ id, email, first_name, last_name, role }`; what a role may do is the app's business.
+`last_seen_at` is stamped at most once an hour. Tests: `node test/userGuard.test.mjs`.
+
 ## What this does NOT hold (yet, or ever)
 
 - **`batchMapRoutes.js`** - was in an earlier draft of this scope. It's pure WhatsFresh
