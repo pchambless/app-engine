@@ -60,6 +60,9 @@ const htmlOf = (r) => Array.isArray(r) ? (r[0]?.html || '') : (r?.html || (typeo
 export function createApiRoutes(config, options = {}) {
   if (!config?.schema) throw new Error('createApiRoutes needs an AppConfig with a schema');
   const getUser = options.getUser || defaultGetUser;
+  // options.context (createAppContext, task 910): the user's stored context values join the hydrate/report params. Browser values win for
+  // ordinary keys; identity keys (userEmail, userID, firstName, lastName, role_id) only ever come from the store.
+  const withStored = options.context ? (req, params) => options.context.hydrateParams(req, params) : async (req, params) => params;
   const renderer = options.renderer || 'n8n';
   if (!RENDERERS.has(renderer)) throw new Error(`createApiRoutes: renderer must be 'n8n' or 'handlebars' (got ${JSON.stringify(renderer)})`);
   if (renderer === 'handlebars' && !IDENT.test(config.schema)) throw new Error('createApiRoutes: the handlebars renderer needs a plain schema name');
@@ -69,10 +72,11 @@ export function createApiRoutes(config, options = {}) {
   // One template, hydrated and styled (by the app-hydrate-guide workflow, or Handlebars when opted in). Context values (id, mode, filters...)
   // ride in the body.
   async function hydrate(req, res) {
-    const { template_name, ...context } = req.body || {};
+    const { template_name, ...browser } = req.body || {};
     if (!template_name) return fail(res, 400, 'template_name required');
     if (!NAME.test(template_name)) return fail(res, 400, 'invalid template_name');
     try {
+      const context = await withStored(req, browser);
       // user lets a template show who is signed in (:user); like schema/source it is engine-owned, the client cannot set it.
       if (renderer === 'handlebars') {
         const { schema, source, ...clientParams } = context;
@@ -105,10 +109,11 @@ export function createApiRoutes(config, options = {}) {
 
   // Reports: the report modal posts { templates: [...], ...context }; each report template is hydrated and the HTML is joined in order.
   async function report(req, res) {
-    const { templates, ...context } = req.body || {};
+    const { templates, ...browser } = req.body || {};
     if (!Array.isArray(templates) || templates.length === 0) return fail(res, 400, 'templates array required');
     if (!templates.every((t) => typeof t === 'string' && NAME.test(t))) return fail(res, 400, 'invalid template name');
     try {
+      const context = await withStored(req, browser);
       const parts = await Promise.all(templates.map(async (template_name) => htmlOf(await callWorkflow('app-hydrate-guide', { ...context, ...engine, template_name }))));
       res.type('html').send(parts.join(''));
     } catch (err) {

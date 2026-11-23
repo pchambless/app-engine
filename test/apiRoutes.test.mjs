@@ -139,6 +139,16 @@ await t('handlebars: an upstream failure is a generic 500; a bad renderer or sch
   assert.doesNotThrow(() => createApiRoutes({ schema: 'a; drop' }));
 });
 globalThis.fetch = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return reply(); };
+await t('hydrate and report: options.context merges the stored values into the params', async () => {
+  reply = () => new Response(JSON.stringify([{ html: '<p>ok</p>' }]), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return reply(); };
+  const context = { hydrateParams: async (req, p) => ({ client_id: '3', ...p, userEmail: 'paul@example.com' }) };
+  const api2 = createApiRoutes(config, { getUser: () => 'paul@example.com', context });
+  await api2.hydrate({ body: { template_name: 'x', year: '2026' } }, res());
+  assert.deepEqual(calls[0].body, { client_id: '3', year: '2026', userEmail: 'paul@example.com', schema: 'consulting', source: 'app_engine', template_name: 'x', user: 'paul@example.com' });
+  calls.length = 0; await api2.report({ body: { templates: ['r1'], id: 4 } }, res());
+  assert.equal(calls[0].body.client_id, '3'); assert.equal(calls[0].body.id, 4); assert.equal(calls[0].body.userEmail, 'paul@example.com');
+});
 console.log(`\n${passed} passed`);
 
 // ---- loadRoutes (task 598) ----

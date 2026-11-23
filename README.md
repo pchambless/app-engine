@@ -134,6 +134,12 @@ ctx.mount(app);                         // POST /api/actions: setvals, clearvals
 - setVals with a `refresh` list is still handled only in the browser; setVals without one and clearVals now reach the server, and
   clearVals also clears the browser's `window.contextStore`.
 
+- **Hydrate.** `createApiRoutes(config, { context: ctx })` passes the stored values into `/api/hydrate` and `/api/report` params
+  (an app with its own hydrate calls `ctx.hydrateParams(req, params)`). The browser's values win for ordinary keys, since they are the
+  page's current state. Stored values fill in what it didn't send. Identity keys only ever come from the store, so a template can trust
+  `:userEmail`, `:userID`, `:firstName`, `:lastName` and `:role_id`. `session_iat` never reaches a template. Values are cached per user and
+  dropped on every write. If the store can't be read, hydrate goes ahead with the browser's values minus the identity keys.
+
 wf-server's `whatsfresh.context_store` is separate and untouched. Tests: `node test/contextStore.test.mjs`.
 
 ## What this does NOT hold (yet, or ever)
