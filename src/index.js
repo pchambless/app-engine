@@ -14,3 +14,4 @@ export { createApiRoutes } from './apiRoutes.js';
 export { loadRoutes } from './loadRoutes.js';
 export { createAccessGuard, accessUser } from './accessGuard.js';
 export { createUserGuard } from './userGuard.js';
+export { createAppContext, createContextStore, identityContextVals, isServerOwnedKey } from './contextStore.js';

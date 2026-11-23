@@ -30,6 +30,7 @@ export function createRenderPage(config) {
     // flip every such app to raw-json with no error.
     source = ENGINE_SOURCE,
     loginPath,
+    logoutUrl,
     usersTable,
     publicShellTemplate,
     changePasswordPageName,
@@ -137,17 +138,15 @@ export function createRenderPage(config) {
         slot_name: 'appbar',
         page_id: pageInfo.pageID,
         page_title: pageInfo.pageTitle,
+        // Log out. With a logoutUrl (apps behind Cloudflare Access, task 910) one 'logout' action: /api/actions clears every
+        // context value of the user, then sends the browser to logoutUrl (/cdn-cgi/access/logout ends the Access sign-in).
         actions: {
-          click: [
-            {
-              action: 'clearvals',
-              clear_all: true
-            },
-            {
-              action: 'redirect',
-              payload: { url: loginPath }
-            }
-          ]
+          click: logoutUrl
+            ? [{ action: 'logout' }]
+            : [
+              { action: 'clearvals', clear_all: true },
+              { action: 'redirect', payload: { url: loginPath } }
+            ]
         }
       });
     } catch (e) {

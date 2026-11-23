@@ -57,6 +57,7 @@ export async function loadAppConfig(host) {
     ...(data.changePasswordTemplate ? { changePasswordTemplate: data.changePasswordTemplate } : {}),
     ...(data.appbarTemplate ? { appbarTemplate: data.appbarTemplate } : {}),
     ...(Array.isArray(data.extraScripts) ? { extraScripts: data.extraScripts } : {}),
+    ...(data.logoutUrl ? { logoutUrl: data.logoutUrl } : {}),
     ...(data.noAuth ? { noAuth: true } : {})
   };
 

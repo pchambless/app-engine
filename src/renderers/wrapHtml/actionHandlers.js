@@ -44,6 +44,14 @@ export const actionHandlersCode = `
           // /api/actions (whatsfresh's existing behavior, unchanged).
         }
 
+        // --- clearVals ---
+        // Clear the keys here too (all of them for clear_all), then fall through to /api/actions, which clears the
+        // server-side context store (task 910). Before, the browser copy was left holding the old values.
+        if (actionName === 'clearvals' && window.contextStore) {
+          if (resolvedAction.clear_all) window.contextStore = {};
+          else for (const k of [].concat(resolvedAction.values || resolvedAction.context_keys || [])) delete window.contextStore[k];
+        }
+
         // --- conditional_setVals ---
         if (actionName === 'conditional_setvals') {
           const fieldVal = resolvedAction.field
