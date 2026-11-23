@@ -129,7 +129,8 @@ ctx.mount(app);                         // POST /api/actions: setvals, clearvals
   the app role, `account_id` where the app has one). A failure is logged and retried on the next request; it never blocks the request.
 - **Server-owned keys.** The identity keys and `session_iat` are dropped from any setvals/clearvals the browser sends.
 - **Log-out.** With `apps.data.logoutUrl` set (`/cdn-cgi/access/logout`), the app bar sends one `logout` action: every value of the user
-  is cleared and the browser is sent to `logoutUrl`. Without it, the old clearvals + redirect to `loginPath` pair stays.
+  is cleared and the browser is sent to `logoutUrl`. The action is keyed to `logout_click`, so the app's appbar template needs a log-out control
+  carrying `data-trigger="logout_click"`; other clicks on the bar do nothing. Without it, the old clearvals + redirect to `loginPath` pair stays.
 - setVals with a `refresh` list is still handled only in the browser; setVals without one and clearVals now reach the server, and
   clearVals also clears the browser's `window.contextStore`.
 

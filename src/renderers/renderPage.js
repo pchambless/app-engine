@@ -140,14 +140,16 @@ export function createRenderPage(config) {
         page_title: pageInfo.pageTitle,
         // Log out. With a logoutUrl (apps behind Cloudflare Access, task 910) one 'logout' action: /api/actions clears every
         // context value of the user, then sends the browser to logoutUrl (/cdn-cgi/access/logout ends the Access sign-in).
-        actions: {
-          click: logoutUrl
-            ? [{ action: 'logout' }]
-            : [
+        // It is keyed to logout_click, so only the appbar's log-out control fires it (<button data-trigger="logout_click">);
+        // other clicks on the bar (title, links) do nothing. Without a logoutUrl, the old any-click clearvals + redirect stays.
+        actions: logoutUrl
+          ? { logout_click: [{ action: 'logout' }] }
+          : {
+            click: [
               { action: 'clearvals', clear_all: true },
               { action: 'redirect', payload: { url: loginPath } }
             ]
-        }
+          }
       });
     } catch (e) {
       return res.status(500).send('Failed to fetch page structure');
