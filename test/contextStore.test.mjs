@@ -113,4 +113,35 @@ await t('a store failure answers 500', async () => {
 await t('missing action payload: 400', async () => {
   assert.equal((await act(createAppContext({ appKey: 'a' }, { store: memStore() }), undefined)).code, 400);
 });
+await t('hydrateParams: stored fills gaps, browser wins for ordinary keys, identity only from the store, session_iat hidden', async () => {
+  const s = memStore(); s.rows.set(PAUL.email, { client_id: '3', year: '2025', userEmail: 'paul@example.com', role_id: 'admin', session_iat: '9' });
+  const ctx = createAppContext({ appKey: 'a' }, { store: s });
+  const p = await ctx.hydrateParams({ appUser: PAUL }, { year: '2026', userEmail: 'evil@x.com', ROLE_ID: 'god', template_page: 'x' });
+  assert.deepEqual(p, { client_id: '3', year: '2026', template_page: 'x', userEmail: 'paul@example.com', role_id: 'admin' });
+});
+await t('hydrateParams: stored values are cached, and a setvals/clearvals/logout drops the cache', async () => {
+  const s = memStore(); s.rows.set(PAUL.email, { a: '1' });
+  let reads = 0; const get = s.get; s.get = async (e) => { reads++; return get(e); };
+  const ctx = createAppContext({ appKey: 'a' }, { store: s }); const req = { appUser: PAUL };
+  await ctx.hydrateParams(req, {}); await ctx.hydrateParams(req, {}); assert.equal(reads, 1);
+  await act(ctx, { action: 'setvals', values: { a: '2' } });
+  assert.equal((await ctx.hydrateParams(req, {})).a, '2'); assert.equal(reads, 2);
+  await act(ctx, { action: 'clearvals', values: ['a'] });
+  assert.equal((await ctx.hydrateParams(req, {})).a, undefined);
+});
+await t('hydrateParams: a read that started before a write does not cache the old values', async () => {
+  const s = memStore(); s.rows.set(PAUL.email, { a: '1' });
+  let release; const get = s.get; s.get = async (e) => { const v = await get(e); await new Promise((r) => { release = r; }); return v; };
+  const ctx = createAppContext({ appKey: 'a' }, { store: s }); const req = { appUser: PAUL };
+  const slow = ctx.hydrateParams(req, {}); await new Promise((r) => setImmediate(r));
+  await act(ctx, { action: 'setvals', values: { a: '2' } });
+  release(); assert.equal((await slow).a, '1');
+  s.get = get; assert.equal((await ctx.hydrateParams(req, {})).a, '2');
+});
+await t('hydrateParams: no email or an unreadable store gives the browser values minus identity keys', async () => {
+  const s = memStore(); s.get = async () => { throw new Error('down'); };
+  const ctx = createAppContext({ appKey: 'a' }, { store: s });
+  assert.deepEqual(await ctx.hydrateParams({ appUser: PAUL }, { a: '1', userID: '99' }), { a: '1' });
+  assert.deepEqual(await ctx.hydrateParams({}, { a: '1', firstName: 'X' }), { a: '1' });
+});
 console.log(`\n${passed} passed`);

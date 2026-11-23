@@ -7,6 +7,7 @@
 //   const ctx = createAppContext(config);   // config.appKey; config.logoutUrl (apps.data.logoutUrl, e.g. /cdn-cgi/access/logout)
 //   app.use(ctx.sessionStart);              // a new Access sign-in resets the user's values and sets the identity values
 //   ctx.mount(app);                         // POST /api/actions: setvals, clearvals, logout, redirect
+//   createApiRoutes(config, { context: ctx })   // /api/hydrate and /api/report get the stored values (ctx.hydrateParams)
 //
 // Session start: with Access there is no login event in the app. Every Access sign-in issues a token with a new iat, so the engine keeps
 // the last iat seen per (app, email) in the reserved key session_iat (cached in memory). A request carrying a newer iat is a new session:
@@ -96,6 +97,37 @@ export function createAppContext(config, { store, getEmail, logoutUrl, accountId
   getEmail ||= (req) => req.appUser?.email || req.accessUser || null;
   const logoutTo = logoutUrl || config?.logoutUrl || config?.loginPath || '/';
   const seen = new Map();       // email -> last iat handled
+  // Stored values per email, for hydrate. This process is the only writer for its app_key, so every write below drops the entry and the
+  // next read reloads it; the TTL only bounds staleness if a row is ever changed by hand.
+  const cache = new Map();      // email -> { vals, expires }
+  const CACHE_MS = 300000;
+  const gen = new Map();        // email -> write generation: a read that started before a write must not cache what it read
+  const forget = (email) => { cache.delete(email); gen.set(email, (gen.get(email) || 0) + 1); };
+  async function values(email) {
+    const hit = cache.get(email);
+    if (hit && hit.expires > Date.now()) return hit.vals;
+    const g = gen.get(email) || 0;
+    const vals = await store.get(email);
+    if ((gen.get(email) || 0) === g) cache.set(email, { vals, expires: Date.now() + CACHE_MS });
+    return vals;
+  }
+
+  // Hydrate params (task 910 follow-up): stored values fill in what the browser did not send, the browser's own values win for ordinary
+  // keys (they are the page's current state), and the identity keys always come from the store, never from the request. session_iat is
+  // bookkeeping and never reaches a template. If the store cannot be read, the browser's values (minus identity keys) are used alone.
+  async function hydrateParams(req, browser = {}) {
+    const clean = Object.fromEntries(Object.entries(browser || {}).filter(([k]) => !isServerOwnedKey(k)));
+    const email = getEmail(req);
+    if (!email) return clean;
+    let stored;
+    try { stored = await values(email); } catch (err) { console.error('[context] stored values unavailable for hydrate:', err.message); return clean; }
+    const shared = {}; const owned = {};
+    for (const [k, v] of Object.entries(stored)) {
+      if (k === SESSION_IAT) continue;
+      (isServerOwnedKey(k) ? owned : shared)[k] = v;
+    }
+    return { ...shared, ...clean, ...owned };
+  }
   const inflight = new Map();   // email -> promise, so a page's parallel requests start one session, not five
 
   async function sessionStart(req, res, next) {
@@ -107,6 +139,7 @@ export function createAppContext(config, { store, getEmail, logoutUrl, accountId
         const known = seen.has(user.email) ? seen.get(user.email) : await store.sessionIat(user.email);
         if (known === null || iat > known) {
           await store.startSession(user.email, [...identityContextVals(user, accountId(req)), { param_name: SESSION_IAT, param_val: String(iat) }]);
+          forget(user.email);
           console.log('[context] new session:', config?.appKey, user.email);
         }
         seen.set(user.email, Math.max(iat, known ?? -Infinity));
@@ -129,6 +162,7 @@ export function createAppContext(config, { store, getEmail, logoutUrl, accountId
     try {
       if (name === 'logout') {             // everything goes, identity and session_iat included; Access then ends the sign-in
         await store.clearVals(email, null, { keepServerOwned: false });
+        forget(email);
         seen.delete(email);
         return res.json({ success: true, redirectUrl: logoutTo });
       }
@@ -139,6 +173,7 @@ export function createAppContext(config, { store, getEmail, logoutUrl, accountId
         if (action.clear_all) await store.clearVals(email, null);
         else if (names.length) await store.clearVals(email, names);
       }
+      if (name === 'setvals' || name === 'clearvals') forget(email);   // after the write, so a read in between cannot re-cache old values
       if (name === 'redirect') {
         const url = action.redirectUrl || action.payload?.url;
         if (typeof url === 'string' && LOCAL_PATH.test(url)) return res.json({ success: true, redirectUrl: url });
@@ -150,5 +185,5 @@ export function createAppContext(config, { store, getEmail, logoutUrl, accountId
     }
   }
 
-  return { store, sessionStart, actions, mount(app) { app.post('/api/actions', actions); return app; } };
+  return { store, sessionStart, actions, hydrateParams, values, mount(app) { app.post('/api/actions', actions); return app; } };
 }
