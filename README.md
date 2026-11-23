@@ -111,6 +111,30 @@ No live row: 403. Lookup failure: 503, not cached. Results are cached per email 
 within a minute. On success `req.appUser` is `{ id, email, first_name, last_name, role }`; what a role may do is the app's business.
 `last_seen_at` is stamped at most once an hour. Tests: `node test/userGuard.test.mjs`.
 
+## Context store, session start and log-out (task 910)
+
+`createAppContext(config)` gives an app a server-side context store in `app_engine.context_store` in its own database (through its
+`server-query` workflow), keyed by `(app_key, verified email, param_name)`. The email is always `req.appUser.email`, never anything the
+browser sends. Mount it after the users check:
+
+```js
+const ctx = createAppContext(config);   // config.appKey, config.logoutUrl from app_engine.apps
+app.use(ctx.sessionStart);
+ctx.mount(app);                         // POST /api/actions: setvals, clearvals, logout, redirect
+```
+
+- **Session start.** Access has no login event in the app, so the engine watches the token's `iat` (exposed as `req.accessToken`). The
+  last one seen per user is kept in the reserved key `session_iat` and cached in memory. A newer `iat` means a new sign-in: every value
+  of that user for the app is cleared and the identity values are written (`userEmail`, `userID`, `firstName`, `lastName`, `role_id` =
+  the app role, `account_id` where the app has one). A failure is logged and retried on the next request; it never blocks the request.
+- **Server-owned keys.** The identity keys and `session_iat` are dropped from any setvals/clearvals the browser sends.
+- **Log-out.** With `apps.data.logoutUrl` set (`/cdn-cgi/access/logout`), the app bar sends one `logout` action: every value of the user
+  is cleared and the browser is sent to `logoutUrl`. Without it, the old clearvals + redirect to `loginPath` pair stays.
+- setVals with a `refresh` list is still handled only in the browser; setVals without one and clearVals now reach the server, and
+  clearVals also clears the browser's `window.contextStore`.
+
+wf-server's `whatsfresh.context_store` is separate and untouched. Tests: `node test/contextStore.test.mjs`.
+
 ## What this does NOT hold (yet, or ever)
 
 - **`batchMapRoutes.js`** - was in an earlier draft of this scope. It's pure WhatsFresh

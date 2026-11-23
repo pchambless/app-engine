@@ -18,6 +18,9 @@ export const ENGINE_SOURCE = 'app_engine';
  *   ENGINE_SOURCE ('app_engine') - only override this if you specifically want raw-json instead
  *   of styled-html for this app's json/static templates, which is unusual for an engine-rendered app.
  * @property {string} loginPath - redirect target when no session email is present (e.g. "/login").
+ * @property {string} [logoutUrl] - where the app bar's log-out goes after the server clears the user's context values
+ *   (apps.data.logoutUrl; '/cdn-cgi/access/logout' for apps behind Cloudflare Access, task 910). Unset keeps the old
+ *   clearvals + redirect-to-loginPath pair.
  * @property {string} usersTable - schema-qualified users table for the must_change_password check (e.g. "whatsfresh.users").
  * @property {string} publicShellTemplate - template name for the public-page shell (e.g. "shell-public").
  * @property {string} changePasswordPageName - route's page_name that triggers the change-password render path.

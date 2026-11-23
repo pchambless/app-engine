@@ -4,7 +4,7 @@
 // (curl --resolve) skips Access, and a forged email header would be believed. Every request carries a Cf-Access-Jwt-Assertion token that only
 // Cloudflare can sign. This middleware checks, per request: RS256 signature against the team's published keys, expiry, issuer, audience (the
 // Application Audience tag of THIS Access app) and an email claim. Anything else (no token, alg none/HS256, wrong key, expired, wrong audience)
-// gets 401. On success req.accessUser is the verified, lower-cased email.
+// gets 401. On success req.accessUser is the verified, lower-cased email and req.accessToken the verified claims (iat, exp, ...).
 //
 //   const guard = createAccessGuard({ teamDomain: 'yourteam.cloudflareaccess.com', audience: '<aud tag>' });
 //   app.get('/health', ...);   // mount anything that must stay open BEFORE the guard
@@ -60,6 +60,7 @@ export function createAccessGuard({ teamDomain, audience, jwksUrl, fetchImpl = g
     try {
       const payload = await verify(req.headers?.['cf-access-jwt-assertion'] || cookie(req.headers?.cookie, 'CF_Authorization'));
       req.accessUser = String(payload.email).toLowerCase();
+      req.accessToken = payload;            // the verified claims; iat marks a fresh Access sign-in (contextStore session start, task 910)
       return next();
     } catch (err) {
       console.warn('[access-guard] refused:', err.message);
