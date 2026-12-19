@@ -15,7 +15,8 @@
 //   option     optional ECharts option merged over the built one (top-level keys); with no rows it is used as is
 //
 // Clicks are data, like row clicks: a click on a bar, point or slice runs the enclosing component's "point_click"
-// actions with {{x}} (category), {{series}}, {{value}}, plus every field of the matching row, e.g.
+// actions with {{x}} (category), {{series}}, {{value}}, plus every field of the matching row. A click elsewhere in a
+// category's column (not on a bar or point) picks the whole category: {{x}} set, {{series}} and {{value}} empty. E.g.
 //   { "point_click": { "action": "setVals", "values": { "chart_week": "{{x}}" }, "refresh": ["activity-detail"] } }
 //
 // Runs inside wrapHtml's page script, after actionEngine.js, so parseActions, resolvePlaceholders, getActionValue,
@@ -118,7 +119,7 @@ export const chartActionsCode = `
         if (!actionOrActions) return;
         const rows = Array.isArray(spec.rows) ? spec.rows : [];
         const name = String(params.name);
-        const match = rows.find((r) => String(r[spec.x]) === name
+        const match = params.seriesName === '' ? {} : rows.find((r) => String(r[spec.x]) === name
           && (!spec.series_by || String(r[spec.series_by]) === String(params.seriesName))) || {};
         const rowData = { ...match, x: name, series: params.seriesName, value: Array.isArray(params.value) ? params.value[1] : params.value };
         const event = { type: 'click', target: el, preventDefault() {} };
@@ -152,8 +153,23 @@ export const chartActionsCode = `
             const spec = JSON.parse(el.dataset.chart || '{}');
             if (!el.style.height) el.style.height = (Number(spec.height) || 360) + 'px';
             const chart = echarts.init(el);
-            chart.setOption(buildChartOption(spec));
+            const option = buildChartOption(spec);
+            chart.setOption(option);
             chart.on('click', (params) => { chartClick(el, spec, params); });
+            // A click in a category's column but not on a bar or point picks the whole category: {{series}} is ''.
+            const catAxis = option.xAxis && option.xAxis.type === 'category' ? { axis: 'x', data: option.xAxis.data }
+              : option.yAxis && option.yAxis.type === 'category' ? { axis: 'y', data: option.yAxis.data } : null;
+            if (catAxis && spec.type !== 'pie') {
+              chart.getZr().on('click', (zrEvent) => {
+                if (zrEvent.target) return;   // a bar or point: the series click above handles it
+                const point = [zrEvent.offsetX, zrEvent.offsetY];
+                if (!chart.containPixel('grid', point)) return;
+                const pos = chart.convertFromPixel({ seriesIndex: 0 }, point);
+                const index = Math.round(catAxis.axis === 'x' ? pos[0] : pos[1]);
+                if (!(index >= 0 && index < catAxis.data.length)) return;
+                chartClick(el, { ...spec, series_by: null }, { name: catAxis.data[index], seriesName: '', value: null });
+              });
+            }
             chartInstances.add(chart);
           } catch (err) {
             chartError(el, String((err && err.message) || err));
