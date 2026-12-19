@@ -81,6 +81,7 @@ export const chartActionsCode = `
             s.type = seriesType;
             if (spec.stack) s.stack = 'total';
             if (type === 'area') s.areaStyle = {};
+            if (seriesType === 'line') s.triggerLineEvent = true;   // lines and area bands are clickable, not just points
             if (seriesType === 'bar' && series.length > 8) s.emphasis = { focus: 'series' };
           }
           option.series = series;
@@ -155,19 +156,31 @@ export const chartActionsCode = `
             const chart = echarts.init(el);
             const option = buildChartOption(spec);
             chart.setOption(option);
-            chart.on('click', (params) => { chartClick(el, spec, params); });
-            // A click in a category's column but not on a bar or point picks the whole category: {{series}} is ''.
             const catAxis = option.xAxis && option.xAxis.type === 'category' ? { axis: 'x', data: option.xAxis.data }
               : option.yAxis && option.yAxis.type === 'category' ? { axis: 'y', data: option.yAxis.data } : null;
+            // The category under a pixel, or null outside the plot area.
+            const categoryAt = (x, y) => {
+              if (!catAxis || !chart.containPixel('grid', [x, y])) return null;
+              const pos = chart.convertFromPixel({ seriesIndex: 0 }, [x, y]);
+              const index = Math.round(catAxis.axis === 'x' ? pos[0] : pos[1]);
+              return index >= 0 && index < catAxis.data.length ? catAxis.data[index] : null;
+            };
+            chart.on('click', (params) => {
+              // A click on a line or an area band (not on a point) carries no category: take it from the pixel.
+              if ((params.name === undefined || params.name === '') && params.event) {
+                const name = categoryAt(params.event.offsetX, params.event.offsetY);
+                if (name === null) return;
+                params = { ...params, name, value: null };
+              }
+              chartClick(el, spec, params);
+            });
+            // A click in a category's column but not on a bar, point or band picks the whole category: {{series}} is ''.
             if (catAxis && spec.type !== 'pie') {
               chart.getZr().on('click', (zrEvent) => {
-                if (zrEvent.target) return;   // a bar or point: the series click above handles it
-                const point = [zrEvent.offsetX, zrEvent.offsetY];
-                if (!chart.containPixel('grid', point)) return;
-                const pos = chart.convertFromPixel({ seriesIndex: 0 }, point);
-                const index = Math.round(catAxis.axis === 'x' ? pos[0] : pos[1]);
-                if (!(index >= 0 && index < catAxis.data.length)) return;
-                chartClick(el, { ...spec, series_by: null }, { name: catAxis.data[index], seriesName: '', value: null });
+                if (zrEvent.target) return;   // on a series shape: the series click above handles it
+                const name = categoryAt(zrEvent.offsetX, zrEvent.offsetY);
+                if (name === null) return;
+                chartClick(el, { ...spec, series_by: null }, { name, seriesName: '', value: null });
               });
             }
             chartInstances.add(chart);
