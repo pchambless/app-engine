@@ -82,7 +82,8 @@ export const chartActionsCode = `
             if (spec.stack) s.stack = 'total';
             if (type === 'area') s.areaStyle = {};
             if (seriesType === 'line') s.triggerLineEvent = true;   // lines and area bands are clickable, not just points
-            if (seriesType === 'bar' && series.length > 8) s.emphasis = { focus: 'series' };
+            // Hovering a legend entry or a series dims the others, so one series stands out.
+            s.emphasis = { focus: 'series' };
           }
           option.series = series;
           option.tooltip = { trigger: 'axis', axisPointer: { type: seriesType === 'bar' ? 'shadow' : 'line' }, confine: true };
