@@ -9,6 +9,7 @@ import { workerPickerCode } from './workerPicker.js';
 import { formHydrationCode } from './formHydration.js';
 import { richTextActionsCode } from './richTextActions.js';
 import { mermaidActionsCode } from './mermaidActions.js';
+import { chartActionsCode } from './chartActions.js';
 
 /**
  * @typedef {import('../../config.js').AppConfig} AppConfig
@@ -51,6 +52,7 @@ export function wrapHtml(title, body, config = {}) {
       ${popActionsCode}
       ${workerPickerCode}
       ${mermaidActionsCode}
+      ${chartActionsCode}
       ${extraScripts.join('\n')}
 
       // Build CRUD buttons dynamically from __pageContext
