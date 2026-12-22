@@ -54,6 +54,16 @@ environment (for example `personal-`) and every call goes to `/webhook/<prefix><
 changes nothing. Only letters, digits, `-` and `_` are accepted. The copies are generated, not hand-made: see
 wf-server `scripts/n8n/make-personal-suite.sh` (task 594).
 
+## Versions: SQL and workflows in this repo (task 1107)
+
+The engine has three halves, and all three now live here, so one tag describes one engine:
+- **JS** (`src/`): apps depend on `github:pchambless/app-engine#<tag>`.
+- **SQL** (`sql/`): the `app_engine` schema, generated from dev by `scripts/export-sql.sh`. Install and upgrade steps are in `sql/README.md`.
+- **n8n** (`n8n/`): the five engine workflows as exported from dev by `scripts/export-n8n.sh`. `scripts/make-suite.sh` turns them into a
+  prefixed copy for another database (new names, paths, credentials and fixed ids; Slack alert removed when the target has no Slack).
+
+Change the engine on dev, re-export, commit, tag. Both export scripts take `--check` to show whether dev has moved on since the last commit.
+
 ## Shared server routes (task 598)
 
 Every app needs the same three POST endpoints and the same page-route loading. They live here, once:
