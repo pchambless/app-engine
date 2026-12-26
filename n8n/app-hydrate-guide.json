@@ -131,8 +131,10 @@
       "name": "L00-router",
       "parameters": {
         "operation": "executeQuery",
-        "options": {},
-        "query": "SELECT id, template_name, page_id, platform, title, group_by, hydrate, html, css FROM app_engine.tf_template_router('{{ $json.body.schema }}', '{{ $json.body.source }}', '{{ $json.body.template_name }}')"
+        "options": {
+          "queryReplacement": "={{ [ $json.body.schema ?? '', $json.body.source ?? '', $json.body.template_name ?? '' ] }}"
+        },
+        "query": "SELECT id, template_name, page_id, platform, title, group_by, hydrate, html, css FROM app_engine.tf_template_router($1, $2, $3)"
       },
       "position": [
         224,
@@ -165,8 +167,10 @@
       "name": "L01-styled",
       "parameters": {
         "operation": "executeQuery",
-        "options": {},
-        "query": "SELECT '{{ $json.template_name }}' AS template_name, '{{ $('Webhook').item.json.body.schema }}' AS schema, {{ $json.group_by ? \"'\" + $json.group_by + \"'\" : 'null' }} AS group_by, app_engine.f_html_styled('{{ $('Webhook').item.json.body.schema }}', '{{ $json.template_name }}') AS styled_html"
+        "options": {
+          "queryReplacement": "={{ [ $json.template_name, $('Webhook').item.json.body.schema ?? '', $json.group_by ? String($json.group_by) : null ] }}"
+        },
+        "query": "SELECT $1::text AS template_name, $2::text AS schema, $3::text AS group_by, app_engine.f_html_styled($2, $1) AS styled_html"
       },
       "position": [
         672,
@@ -194,7 +198,7 @@
       "id": "68b570d4-eef1-43cb-957e-1ed53127765b",
       "name": "L01-bind-params",
       "parameters": {
-        "jsCode": "const body = $('Webhook').item.json.body || {};\nlet sql = $json.hydrate;\nconst tn = $json.template_name;\nif (!sql || !sql.trim()) { return { json: { template_name: tn, hydrate_bound: null } }; }\nconst esc = (v) => v === null || v === undefined ? 'NULL' : (typeof v === 'number' ? String(v) : \"'\" + String(v).replace(/'/g, \"''\") + \"'\");\nsql = sql.replace(/(?<!:):([a-zA-Z_][a-zA-Z0-9_]*)/g, (m, name) => (name in body ? esc(body[name]) : 'NULL'));\nreturn { json: { template_name: tn, hydrate_bound: sql } };",
+        "jsCode": "// Bind :name values in ONE pass (task 1137). A name the request did not send is NULL; casts (::int) and times (HH24:MI) are left alone.\n// A value with a backslash or a dollar sign becomes an E'' string, so the Postgres node's text replace cannot eat its closing quote.\nconst body = $('Webhook').item.json.body || {};\nlet sql = $json.hydrate;\nconst tn = $json.template_name;\nif (!sql || !sql.trim()) { return { json: { template_name: tn, hydrate_bound: null } }; }\nconst esc = (v) => {\n  if (v === null || v === undefined) return 'NULL';\n  if (typeof v === 'number') return Number.isFinite(v) ? (v < 0 ? `(${v})` : String(v)) : 'NULL';\n  const q = String(v).replace(/'/g, \"''\");\n  return /[\\\\$]/.test(q) ? \"E'\" + q.replace(/\\\\/g, () => '\\\\\\\\').replace(/\\$/g, () => '\\\\x24') + \"'\" : `'${q}'`;\n};\nsql = sql.replace(/(?<![:\\w]):([A-Za-z_]\\w*)/g, (m, name) => (Object.prototype.hasOwnProperty.call(body, name) ? esc(body[name]) : 'NULL'));\nreturn { json: { template_name: tn, hydrate_bound: sql } };",
         "mode": "runOnceForEachItem"
       },
       "position": [
@@ -216,14 +220,15 @@
       "parameters": {
         "operation": "executeQuery",
         "options": {},
-        "query": "SELECT '{{ $json.template_name }}' AS template_name, COALESCE((SELECT json_agg(row_to_json(t)) FROM ({{ $json.hydrate_bound }}) t), '[]'::json) AS data"
+        "query": "SELECT '{{ $json.template_name }}' AS template_name, COALESCE((SELECT json_agg(row_to_json(t)) FROM ({{ String($json.hydrate_bound).replaceAll('$', '$$$$') }}) t), '[]'::json) AS data"
       },
       "position": [
         672,
         192
       ],
       "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6
+      "typeVersion": 2.6,
+      "notes": "Exec PostreSQL query. The query expression doubles every $ because node versions below 2.9 paste it with String.replace, where $$, $&, $` and $' are special (task 1137). If this node is ever moved to version 2.9 or later, remove the replaceAll, or $ in saved values will double."
     },
     {
       "id": "50141edb-41fc-42dd-838a-6b0f33c21773",

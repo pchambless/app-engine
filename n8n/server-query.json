@@ -137,13 +137,13 @@
       },
       "id": "b857f10c-f98c-4409-a418-c853e24e6250",
       "name": "L02",
-      "notes": "Exec PostreSQL query",
+      "notes": "Exec PostreSQL query. The query expression doubles every $ because node versions below 2.9 paste it with String.replace, where $$, $&, $` and $' are special (task 1137). If this node is ever moved to version 2.9 or later, remove the replaceAll, or $ in saved values will double.",
       "notesInFlow": true,
       "onError": "continueRegularOutput",
       "parameters": {
         "operation": "executeQuery",
         "options": {},
-        "query": "{{ $json.query }}"
+        "query": "{{ $json.query.replaceAll('$', '$$$$') }}"
       },
       "position": [
         192,
@@ -158,7 +158,7 @@
       "notes": "Param Substitution",
       "notesInFlow": true,
       "parameters": {
-        "jsCode": "const body = $('Webhook').item.json.body;\nlet query = body.query;\nconst params = body.params || {};\n\nObject.entries(params).forEach(([key, value]) => {\n  const formatted = (value === null || value === undefined)\n    ? 'NULL'\n    : typeof value === 'number' || /^\\d+$/.test(String(value))\n      ? value\n      : `'${String(value).replace(/'/g, \"''\")}'`;\n  \n  query = query.replace(new RegExp(`:${key}`, 'g'), formatted);\n});\n\nreturn { json: { query } };\n",
+        "jsCode": "// Bind :name parameters in ONE pass, so a value that looks like :other is never filled in again (tasks 1133, 1137).\n// Only names that are really in params are replaced; casts (::int) and times (HH:MI) are left alone.\n// A value with a backslash or a dollar sign becomes an E'' string: the Postgres node's own text replace would otherwise eat $' and open the quote.\nconst body = $('Webhook').item.json.body;\nconst params = body.params || {};\nconst literal = (v) => {\n  if (v === null || v === undefined) return 'NULL';\n  if (typeof v === 'number') return Number.isFinite(v) ? (v < 0 ? `(${v})` : String(v)) : 'NULL';\n  const s = String(v);\n  if (/^\\d+$/.test(s)) return s;\n  const q = s.replace(/'/g, \"''\");\n  return /[\\\\$]/.test(q) ? \"E'\" + q.replace(/\\\\/g, () => '\\\\\\\\').replace(/\\$/g, () => '\\\\x24') + \"'\" : `'${q}'`;\n};\nconst query = String(body.query).replace(/(?<![:\\w]):([A-Za-z_]\\w*)/g, (m, name) => (Object.prototype.hasOwnProperty.call(params, name) ? literal(params[name]) : m));\nreturn { json: { query } };\n",
         "mode": "runOnceForEachItem"
       },
       "position": [
